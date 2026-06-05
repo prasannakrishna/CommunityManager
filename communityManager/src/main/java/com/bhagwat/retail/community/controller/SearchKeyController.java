@@ -1,37 +1,55 @@
 package com.bhagwat.retail.community.controller;
 
-import com.bhagwat.retail.community.service.SearchKeyService;
+import com.bhagwat.retail.community.entity.SearchKeyWords;
+import com.bhagwat.retail.community.service.SearchKeyWordService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
-@RequestMapping("/api/search-key")
+@RequestMapping("/search-keys")
 public class SearchKeyController {
+    private final SearchKeyWordService searchKeyService;
 
     @Autowired
-    private SearchKeyService trieService;
-
-    /*@GetMapping("/search/user-context")
-    public List<String> searchWithUserContext(@RequestParam String prefix, @RequestParam Long rootNodeId, @RequestParam Long userId) {
-        return trieService.searchByPrefixWithUserContext(prefix, rootNodeId, userId);
-    }*/
-
-    @PostMapping("/insert")
-    public String insertWord(@RequestParam String word, @RequestParam Long rootNodeId) {
-        trieService.insertWord(word, rootNodeId);
-        return "Word inserted successfully.";
+    public SearchKeyController(SearchKeyWordService searchKeyService) {
+        this.searchKeyService = searchKeyService;
     }
 
-    @GetMapping("/search")
-    public List<String> searchByPrefix(@RequestParam String prefix, @RequestParam Long rootNodeId) {
-        return trieService.searchByPrefix(prefix, rootNodeId);
+    /**
+     * Endpoint to create a new, unique 17-character search key.
+     *
+     * @param key The search key to create.
+     * @return The created SearchKey entity.
+     */
+    @PostMapping("/create")
+    public ResponseEntity<List<SearchKeyWords>> createSearchKey(@RequestParam List<String> keys) {
+
+        try {
+            List<SearchKeyWords> newKey = searchKeyService.createSearchKey(keys);
+            return ResponseEntity.ok(newKey);
+        } catch (RuntimeException e) {
+            return new ResponseEntity<>(HttpStatus.CONFLICT); // Key already exists
+        }
     }
 
-    /*@PutMapping("/deactivate/{id}")
-    public String deactivateSearchKey(@PathVariable Long id) {
-        trieService.deactivateSearchKey(id);
-        return "Search key deactivated successfully.";
-    }*/
+    /**
+     * Endpoint for autocomplete search.
+     * Returns keys that start with the input (from Redis) and then
+     * keys that contain the input (from the database).
+     *
+     * @param input The search string (min 3 characters).
+     * @return A list of matching search keys.
+     */
+    @GetMapping("/autocomplete")
+    public ResponseEntity<List<String>> autocomplete(@RequestParam String input) {
+        if (input.length() < 3) {
+            return new ResponseEntity<>(HttpStatus.BAD_REQUEST);
+        }
+        List<String> results = searchKeyService.autocompleteSearch(input);
+        return new ResponseEntity<>(results, HttpStatus.OK);
+    }
 }

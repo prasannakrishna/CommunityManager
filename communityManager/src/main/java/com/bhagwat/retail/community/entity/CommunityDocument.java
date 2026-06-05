@@ -11,15 +11,14 @@ import org.springframework.data.annotation.Transient;
 import org.springframework.data.elasticsearch.annotations.*;
 import org.springframework.data.elasticsearch.core.suggest.Completion;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Set;
 
 @Data
 @Builder
 @AllArgsConstructor
 @NoArgsConstructor
-@Document(indexName = "communities")
-//@Setting(settingPath = "/elasticsearch/settings/community-settings.json")  // Optional for custom analyzers
+@Document(indexName = "communities", createIndex = false)
 public class CommunityDocument {
 
     @Id
@@ -41,17 +40,23 @@ public class CommunityDocument {
     private String location;
 
     @Field(type = FieldType.Date, format = DateFormat.date_hour_minute_second)
-    private LocalDateTime createdDate;
+    private Instant createdDate;
 
     @Field(type = FieldType.Date, format = DateFormat.date_hour_minute_second)
-    private LocalDateTime updatedDate;
+    private Instant updatedDate;
 
-    @Field(type = FieldType.Keyword)
+    // Text for fuzzy search, Keyword for filtering
+    @MultiField(
+            mainField = @Field(type = FieldType.Text, analyzer = "standard"),
+            otherFields = {
+                    @InnerField(suffix = "keyword", type = FieldType.Keyword)
+            }
+    )
     private Set<String> keywords;
 
     @CompletionField(maxInputLength = 100)
     private Completion suggest;
 
-    @Transient // This field will not be persisted in Elasticsearch
+    @Transient // Not persisted in Elasticsearch
     private float score;
 }

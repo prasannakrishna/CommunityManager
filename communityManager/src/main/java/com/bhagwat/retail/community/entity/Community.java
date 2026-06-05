@@ -2,15 +2,14 @@ package com.bhagwat.retail.community.entity;
 
 import com.bhagwat.retail.community.enums.CommunityType;
 import com.bhagwat.retail.community.enums.InterestCategory;
+import com.bhagwat.retail.community.enums.CommunityVisibilityType;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 @Entity
@@ -31,10 +30,14 @@ public class Community {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "community_type", nullable = true)
-    private CommunityType type;  // ENUM: SUPPLIER, CONSUMER, SERVICE_PROVIDERS
+    private CommunityType communityType;  // ENUM: SUPPLIER, CONSUMER, SERVICE_PROVIDERS
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "interst_category", nullable = true)
+    @Column(name = "visibility_type", nullable = true)
+    private CommunityVisibilityType visibilityEnum;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "interest_category", nullable = true)
     private InterestCategory interestCategory;  // ENUM: SUPPLIER, CONSUMER, SERVICE_PROVIDERS
 
     @Column(name = "location")
@@ -51,7 +54,7 @@ public class Community {
     @Column(name = "keyword")
     private Set<String> keywords = new HashSet<>();  // Stores the 7 hash keys
 
-    @OneToMany(mappedBy = "community", cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<UserCommunityMapping> users = new ArrayList<>();
+    @Column(name = "created_customer_id")
+    private String createdBy;
 }
 

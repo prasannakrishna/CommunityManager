@@ -4,41 +4,41 @@ import com.bhagwat.retail.community.dto.CommunityResponseDto;
 import com.bhagwat.retail.community.dto.CreateCommunityRequestDto;
 import com.bhagwat.retail.community.entity.Community;
 import com.bhagwat.retail.community.entity.CommunityDocument;
-import com.bhagwat.retail.community.entity.Sku;
+import com.bhagwat.retail.community.entity.CommunityMemberDocument;
+import com.bhagwat.retail.community.entity.CustomerCommunityMapping;
 import com.bhagwat.retail.community.mapper.CommunityMapper;
+import com.bhagwat.retail.community.repository.CommunityMemberSearchRepository;
 import com.bhagwat.retail.community.repository.CommunityRepository;
 import com.bhagwat.retail.community.repository.CommunitySearchRepository;
-import com.bhagwat.retail.community.repository.SkuRepository;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.elasticsearch.ResourceNotFoundException;
-import org.springframework.data.elasticsearch.core.suggest.Completion;
-import org.springframework.data.redis.core.StringRedisTemplate;
+import com.bhagwat.retail.community.repository.CustomerCommunityMappingRepository;
+import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.concurrent.CompletableFuture;
 
 @Service
+@RequiredArgsConstructor
 public class CommunityService {
-    @Autowired
-    private CommunitySearchRepository communityRepository;
+    private final CommunitySearchRepository communitySearchRepository;
+    private final CommunityRepository communityRepository;
+    private final CustomerCommunityMappingRepository customerCommunityMappingRepository;
+    private final CommunityMemberSearchRepository communityMemberSearchRepository;
+    private final SearchKeyWordService searchKeyService;
+    private final CommunityKeywordValidator keywordValidator;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
 
-    @Autowired
-    private CommunitySearchRepository communitySearchRepository;
-
-    @Autowired
-    private SkuRepository skuRepository;
-
-    private final StringRedisTemplate redisTemplate;
-
-    public CommunityService(CommunitySearchRepository communityRepository, StringRedisTemplate redisTemplate) {
-        this.communityRepository = communityRepository;
-        this.redisTemplate = redisTemplate;
-    }
-
+    @Transactional
     public CommunityResponseDto createCommunity(CreateCommunityRequestDto request) {
 
         Set<String> hashKeys = request.getKeywords();
@@ -46,89 +46,74 @@ public class CommunityService {
             throw new IllegalArgumentException("More then 7 hash keys are not required.");
         }
 
-        // Validate if all keys exist in a single community
-        /*List<Community> matchingCommunities = ((List<Community>) communityRepository.findAll()).stream()
-                .filter(c -> c.getHashKeys().containsAll(hashKeys))
-                .collect(Collectors.toList());
+        // Validate no existing community shares all these keywords
+        List<Community> matchingCommunities = communityRepository.findByKeywordsContainingAll(hashKeys, hashKeys.size());
 
         if (!matchingCommunities.isEmpty()) {
-            throw new IllegalStateException(
-                    "Community already exists with these hash keys: " + matchingCommunities.get(0).getName());
-        }*/
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Community already exists with these hash keys: " + matchingCommunities.get(0).getCommunityName());
+        }
 
-        // Create new community
-        CommunityDocument community = new CommunityDocument();
-        //community.setName(name);
-        //community.setHashKeys(hashKeys);
-        // Save to RDBMS
+        CompletableFuture.runAsync(() -> searchKeyService.createSearchKey(new ArrayList<>(request.getKeywords())));
+
+        // Save to PostgreSQL
+        Community community = new Community();
         community.setCommunityName(request.getCommunityName());
         community.setCommunityUid(request.getCommunityUid());
-        community.setType(request.getType());
+        community.setCommunityType(request.getType());
         community.setInterestCategory(request.getInterestCategory());
         community.setLocation(request.getLocation());
         community.setKeywords(request.getKeywords());
+        community.setCreatedBy(request.getCustomerId() != null ? request.getCustomerId().toString() : null);
         community.setCreatedDate(LocalDateTime.now());
         community.setUpdatedDate(LocalDateTime.now());
+        Community savedCom = communityRepository.save(community);
 
-        CommunityDocument saved = communityRepository.save(community);
+        // Save to Elasticsearch communities index
+        CommunityDocument communityDocument = new CommunityDocument();
+        communityDocument.setCommunityName(request.getCommunityName());
+        communityDocument.setCommunityUid(request.getCommunityUid());
+        communityDocument.setType(request.getType());
+        communityDocument.setInterestCategory(request.getInterestCategory());
+        communityDocument.setLocation(request.getLocation());
+        communityDocument.setKeywords(request.getKeywords());
+        communityDocument.setCreatedDate(Instant.now());
+        communityDocument.setUpdatedDate(Instant.now());
+        CommunityDocument savedDocument = communitySearchRepository.save(communityDocument);
 
-        // Save to Elasticsearch
-        CommunityDocument doc = CommunityDocument.builder()
-                .id(String.valueOf(saved.getId()))
-                .communityName(saved.getCommunityName())
-                .communityUid(saved.getCommunityUid())
-                .type(saved.getType())
-                .interestCategory(saved.getInterestCategory())
-                .location(saved.getLocation())
-                .createdDate(saved.getCreatedDate())
-                .updatedDate(saved.getUpdatedDate())
-                .keywords(saved.getKeywords())
-                .suggest(new Completion(new ArrayList<>(saved.getKeywords())))  // For autocomplete
+        // Create moderator mapping in PostgreSQL
+        CustomerCommunityMapping moderatorMapping = new CustomerCommunityMapping();
+        moderatorMapping.setCommunity(savedCom);
+        moderatorMapping.setCustomerId(request.getCustomerId());
+        moderatorMapping.setRole(CustomerCommunityMapping.Role.MODERATOR);
+        moderatorMapping.setJoinedDate(Instant.now());
+        customerCommunityMappingRepository.save(moderatorMapping);
+
+        // Mirror to Elasticsearch community_members index
+        CommunityMemberDocument memberDoc = CommunityMemberDocument.builder()
+                .communityId(String.valueOf(savedCom.getId()))
+                .communityUid(request.getCommunityUid())
+                .communityName(savedCom.getCommunityName())
+                .customerId(request.getCustomerId().toString())
+                .isModerator(true)
+                .joinedDate(Instant.now())
                 .build();
+        communityMemberSearchRepository.save(memberDoc);
 
-        communitySearchRepository.save(doc);
-        return CommunityMapper.toCommunityResponseDto(saved);
+        // Async AI validation — flags if keywords don't match interest category
+        keywordValidator.validateAsync(
+                String.valueOf(savedCom.getId()), savedCom.getCommunityName(),
+                request.getInterestCategory() != null ? request.getInterestCategory().name() : null,
+                request.getKeywords());
+
+        // Publish community.created event for feedService
+        try {
+            String event = objectMapper.writeValueAsString(Map.of(
+                    "communityId", String.valueOf(savedCom.getId()),
+                    "communityName", savedCom.getCommunityName()));
+            kafkaTemplate.send("community.created", String.valueOf(savedCom.getId()), event);
+        } catch (Exception ignored) {}
+
+        return CommunityMapper.toCommunityResponseDto(savedDocument);
     }
-
-    public List<String> autoCompleteHashKeys(String prefix) {
-        Set<String> rankedKeys = redisTemplate.opsForZSet()
-                .rangeByScore("hashKeyRank", prefix.hashCode(), Double.MAX_VALUE);
-
-        if (rankedKeys == null || rankedKeys.isEmpty()) {
-            List<CommunityDocument> communities = (List<CommunityDocument>) communityRepository.findAll();
-           /* List<String> matchingKeys = communities.stream()
-                    .flatMap(c -> c.getHashKeys().stream())
-                    .filter(key -> key.startsWith(prefix))
-                    .distinct()
-                    .collect(Collectors.toList());
-
-            matchingKeys.forEach(key ->
-                    redisTemplate.opsForZSet().add("hashKeyRank", key, System.currentTimeMillis()));
-
-            return matchingKeys;*/
-        }
-
-        return new ArrayList<>(rankedKeys);
-    }
-
-    public List<Community> findCommunitiesByHashKey(String hashKey) {
-        List<Community> communities= null;// communityRepository.findByHashKeysContaining(hashKey);
-        if (!communities.isEmpty()) {
-            redisTemplate.opsForZSet().incrementScore("hashKeyRank", hashKey, 1);
-        }
-        return communities;
-    }
-
-    public CommunityDocument addSkuToCommunity(Long communityId, Long skuId) {
-        CommunityDocument community = communityRepository.findById(String.valueOf(communityId)).orElseThrow(() -> new ResourceNotFoundException("Community not found"));
-        Sku sku = skuRepository.findById(skuId).orElseThrow(() -> new ResourceNotFoundException("SKU not found"));
-        //community.getSkus().add(sku);
-        return communityRepository.save(community);
-    }
-
-    public List<Community> searchCommunityByKeyword(String keyword) {
-        //return communityRepository.findByCommunityNameContainingIgnoreCase(keyword);
-        return null;
-    }
-
 }

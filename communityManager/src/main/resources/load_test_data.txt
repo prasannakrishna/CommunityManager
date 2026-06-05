@@ -1,1 +1,6 @@
-curl -X POST "localhost:9200/communities/_bulk?pretty" -H 'Content-Type: application/x-ndjson' --data-binary @community_data_bulk.json
+curl -u elastic:ymktVSIwcvf-3cUuhNNl -X POST "localhost:9200/communities/_bulk?pretty" -H 'Content-Type: application/x-ndjson' --data-binary @community_data_bulk.json
+
+
+brew install ollama
+ollama serve
+ollama run gemma2:2b

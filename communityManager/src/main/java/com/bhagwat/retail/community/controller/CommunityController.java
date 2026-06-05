@@ -19,10 +19,6 @@ public class CommunityController {
     @Autowired
     private CommunityService communityService;
 
-    @PostMapping("/{communityId}/skus/{skuId}")
-    public ResponseEntity<CommunityDocument> addSkuToCommunity(@PathVariable Long communityId, @PathVariable Long skuId) {
-        return ResponseEntity.ok(communityService.addSkuToCommunity(communityId, skuId));
-    }
 
     @PostMapping("/createCommunity")
     public ResponseEntity<CommunityResponseDto> createCommunity(@RequestBody CreateCommunityRequestDto request) {
@@ -30,22 +26,11 @@ public class CommunityController {
         return ResponseEntity.ok(created);
     }
 
-    @GetMapping("/autocomplete")
-    public List<String> autoCompleteHashKeys(@RequestParam String prefix) {
-        return communityService.autoCompleteHashKeys(prefix);
-    }
 
     //start
     public CommunityController(CommunityService communityService) {
         this.communityService = communityService;
     }
 
-
-
-    @GetMapping("/search")
-    public List<Community> findCommunitiesByHashKey(@RequestParam String hashKey) {
-        return communityService.findCommunitiesByHashKey(hashKey);
-    }
-    //end
 }
 

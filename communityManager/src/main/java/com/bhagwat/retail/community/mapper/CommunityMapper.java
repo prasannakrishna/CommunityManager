@@ -46,7 +46,7 @@ public class CommunityMapper {
                 //.id(community.getId())
                 .communityName(community.getCommunityName())
                 .communityUid(community.getCommunityUid())
-                .type(community.getType())
+                .type(community.getCommunityType())
                 .interestCategory(community.getInterestCategory())
                 .location(community.getLocation())
                 //.createdDate(community.getCreatedDate())
