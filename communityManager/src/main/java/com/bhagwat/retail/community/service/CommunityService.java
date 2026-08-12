@@ -37,6 +37,7 @@ public class CommunityService {
     private final CommunityKeywordValidator keywordValidator;
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final ProductCommunityAffinityEngine affinityEngine;
 
     @Transactional
     public CommunityResponseDto createCommunity(CreateCommunityRequestDto request) {
@@ -113,6 +114,12 @@ public class CommunityService {
                     "communityName", savedCom.getCommunityName()));
             kafkaTemplate.send("community.created", String.valueOf(savedCom.getId()), event);
         } catch (Exception ignored) {}
+
+        // Async: compute reverse affinity — link existing products to this new community
+        final String comId = String.valueOf(savedCom.getId());
+        final String comName = savedCom.getCommunityName();
+        final Set<String> comKeywords = savedCom.getKeywords();
+        CompletableFuture.runAsync(() -> affinityEngine.recomputeForCommunity(comId, comName, comKeywords));
 
         return CommunityMapper.toCommunityResponseDto(savedDocument);
     }

@@ -33,12 +33,11 @@ public class ProductEventConsumer {
     public void handleProductCreated(String rawMessage) {
         try {
             ProductCreatedEventDto event = objectMapper.readValue(rawMessage, ProductCreatedEventDto.class);
-            if (event.getProduct() == null || event.getProduct().getProductId() == null) {
+            ProductCreatedEventDto.ProductSummaryDto product = event.getProductResolved();
+            if (product == null || product.getProductId() == null) {
                 System.err.println("[ProductEventConsumer] Skipping malformed product-created event");
                 return;
             }
-
-            ProductCreatedEventDto.ProductSummaryDto product = event.getProduct();
 
             // 1. Upsert into Elasticsearch community product catalog
             CommunityProductCatalogDocument doc = communityProductCatalogSearchRepository

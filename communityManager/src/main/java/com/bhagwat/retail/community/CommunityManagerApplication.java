@@ -6,11 +6,13 @@ import org.springframework.context.annotation.ComponentScan;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.data.jpa.repository.config.EnableJpaAuditing;
 import org.springframework.data.mongodb.repository.config.EnableMongoRepositories;
+import com.bhagwat.scm.observability.annotation.EnableObservability;
 
 @SpringBootApplication(scanBasePackages = "com.bhagwat.retail")
 @EnableJpaRepositories(basePackages = "com.bhagwat.retail.community.repository")
-@EnableMongoRepositories(basePackages = "com.bhagwat.retail.community.repository.wall")
+@EnableMongoRepositories(basePackages = "com.bhagwat.retail.community.repository")
 @EnableJpaAuditing
+@EnableObservability
 @ComponentScan(basePackages = {
 		"com.bhagwat.retail.community"
 })
