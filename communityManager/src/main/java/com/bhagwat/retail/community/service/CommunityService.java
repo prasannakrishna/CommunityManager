@@ -38,6 +38,8 @@ public class CommunityService {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
     private final ProductCommunityAffinityEngine affinityEngine;
+    private final MembershipEvents membershipEvents;
+    private final MemberCodes memberCodes;
 
     @Transactional
     public CommunityResponseDto createCommunity(CreateCommunityRequestDto request) {
@@ -88,7 +90,9 @@ public class CommunityService {
         moderatorMapping.setCustomerId(request.getCustomerId());
         moderatorMapping.setRole(CustomerCommunityMapping.Role.MODERATOR);
         moderatorMapping.setJoinedDate(Instant.now());
+        String creatorCode = memberCodes.ensureOn(moderatorMapping);
         customerCommunityMappingRepository.save(moderatorMapping);
+        membershipEvents.joined(savedCom, request.getCustomerId(), CustomerCommunityMapping.Role.MODERATOR, creatorCode);
 
         // Mirror to Elasticsearch community_members index
         CommunityMemberDocument memberDoc = CommunityMemberDocument.builder()

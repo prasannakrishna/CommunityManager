@@ -14,6 +14,7 @@ import java.util.UUID;
 @AllArgsConstructor
 @NoArgsConstructor
 @Entity
+@Table(name = "customer_community_mapping", uniqueConstraints = @UniqueConstraint(name = "uq_mapping_member_code", columnNames = {"community_id", "member_code"}))
 public class CustomerCommunityMapping {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -33,6 +34,10 @@ public class CustomerCommunityMapping {
     @CreatedDate
     @Column(name = "joined_date", nullable = false, updatable = false)
     private Instant joinedDate;
+
+    /** Opaque per-community member code (M0042), assigned once when the customer first joins (see {@link CommunityMemberCode}); never the customer's name, phone or id. */
+    @Column(name = "member_code", length = 16)
+    private String memberCode;
 
     public enum Role {
         MEMBER,

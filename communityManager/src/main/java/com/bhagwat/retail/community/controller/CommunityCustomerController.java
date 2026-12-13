@@ -24,6 +24,9 @@ public class CommunityCustomerController {
     private final CommunityMemberSearchRepository communityMemberSearchRepository;
     private final CommunityRepository communityRepository;
     private final CommunitySearchRepository communitySearchRepository;
+    private final com.bhagwat.retail.community.service.MembershipEvents membershipEvents;
+    private final com.bhagwat.retail.community.security.InternalKeyGuard internalKey;
+    private final com.bhagwat.retail.community.service.MemberCodes memberCodes;
 
     /**
      * Resolve communityId — accepts Long ID or communityUid.
@@ -80,6 +83,35 @@ public class CommunityCustomerController {
         Long resolvedId = resolveCommunityId(communityId);
         customerCommunityService.removeUserFromCommunity(customerId, resolvedId);
         return ResponseEntity.ok("User " + customerId + " removed from community " + resolvedId);
+    }
+
+    /** Sends USER_JOINED_COMMUNITY again for every membership that exists now (service key only), for followers that were not listening when the customers joined. */
+    @PostMapping("/internal/republish-memberships")
+    public ResponseEntity<java.util.Map<String, Object>> republishMemberships(@RequestHeader(value = "X-Internal-Key", required = false) String key) {
+        internalKey.require(key);
+        return ResponseEntity.ok(java.util.Map.of("republished", membershipEvents.republishAll()));
+    }
+
+    /**
+     * The member code (M0042) of a customer in a community, with the community's uid and name: what a package label prints instead of anything about the customer.
+     * {@code communityId} is the numeric id or the community uid. 404 when the community is unknown or the customer never joined it.
+     */
+    @GetMapping("/community/{communityId}/members/{customerId}/code")
+    public ResponseEntity<java.util.Map<String, Object>> getMemberCode(@PathVariable String communityId, @PathVariable String customerId) {
+        java.util.UUID customer;
+        try { customer = java.util.UUID.fromString(customerId); }
+        catch (IllegalArgumentException e) { return ResponseEntity.badRequest().build(); }
+        java.util.Optional<Community> community = communityId.matches("\\d+")
+                ? communityRepository.findById(Long.parseLong(communityId)) : communityRepository.findByCommunityUid(communityId);
+        if (community.isEmpty()) return ResponseEntity.notFound().build();
+        return memberCodes.find(community.get().getId(), customer).map(code -> {
+            java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+            body.put("communityId", community.get().getId());
+            body.put("communityUid", community.get().getCommunityUid());
+            body.put("communityName", community.get().getCommunityName());
+            body.put("memberCode", code);
+            return ResponseEntity.ok(body);
+        }).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @GetMapping("/memberships/{customerId}")

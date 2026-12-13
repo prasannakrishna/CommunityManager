@@ -61,4 +61,8 @@ public interface CustomerCommunityMappingRepository extends JpaRepository<Custom
     @Transactional
     void deleteByCustomerIdAndCommunityId(UUID customerId, Long communityId);
 
+
+    /** Memberships without a member code, oldest first (joined date, then id): the backfill's work list. */
+    @Query("SELECT m FROM CustomerCommunityMapping m WHERE m.memberCode IS NULL ORDER BY m.joinedDate ASC, m.id ASC")
+    List<CustomerCommunityMapping> findWithoutMemberCode(org.springframework.data.domain.Pageable page);
 }

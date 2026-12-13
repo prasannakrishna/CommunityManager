@@ -22,6 +22,8 @@ public class CustomerCommunityService {
     private final CustomerCommunityMappingRepository customerCommunityMappingRepository;
     private final CommunityMemberSearchRepository communityMemberSearchRepository;
     private final CommunityRepository communityRepository;
+    private final MembershipEvents membershipEvents;
+    private final MemberCodes memberCodes;
 
     public List<Community> getCommunitiesByRole(String customerIdStr, String roleName) {
         UUID customerId;
@@ -61,7 +63,9 @@ public class CustomerCommunityService {
                     return m;
                 });
         mapping.setRole(role);
+        String memberCode = memberCodes.ensureOn(mapping);     // the code is assigned once; a role change or a rejoin keeps it
         customerCommunityMappingRepository.save(mapping);
+        membershipEvents.joined(community, customerId, role, memberCode);
 
         // Upsert Elasticsearch community_members document
         String communityIdStr = String.valueOf(communityId);
@@ -83,7 +87,12 @@ public class CustomerCommunityService {
         UUID customerId;
         try { customerId = UUID.fromString(customerIdStr); }
         catch (IllegalArgumentException e) { throw new RuntimeException("Invalid customer ID format: " + customerIdStr); }
+        boolean wasMember = customerCommunityMappingRepository.findByCustomerIdAndCommunityId(customerId, communityId).isPresent();
         customerCommunityMappingRepository.deleteByCustomerIdAndCommunityId(customerId, communityId);
+        if (wasMember) {
+            String name = communityRepository.findById(communityId).map(Community::getCommunityName).orElse(null);
+            membershipEvents.left(communityId, name, customerId);
+        }
         communityMemberSearchRepository.deleteByCommunityIdAndCustomerId(
                 String.valueOf(communityId), customerId.toString());
     }
